@@ -9,6 +9,7 @@ import (
 )
 
 func ParseProxy(mapping map[string]any, options ...ProxyOption) (C.Proxy, error) {
+	normalizeLegacyWebsocketOptions(mapping)
 	decoder := structure.NewDecoder(structure.Option{TagName: "proxy", WeaklyTypedInput: true, KeyReplacer: structure.DefaultKeyReplacer})
 	proxyType, existType := mapping["type"].(string)
 	if !existType {
@@ -247,6 +248,50 @@ func ParseProxy(mapping map[string]any, options ...ProxyOption) (C.Proxy, error)
 
 	proxy = outbound.NewAutoCloseProxyAdapter(proxy)
 	return NewProxy(proxy), nil
+}
+
+func normalizeLegacyWebsocketOptions(mapping map[string]any) {
+	legacyPath, hasLegacyPath := mapping["ws-path"]
+	legacyHeaders, hasLegacyHeaders := mapping["ws-headers"]
+	if !hasLegacyPath && !hasLegacyHeaders {
+		return
+	}
+
+	wsOpts, _ := mapping["ws-opts"].(map[string]any)
+	if wsOpts == nil {
+		wsOpts = map[string]any{}
+		mapping["ws-opts"] = wsOpts
+	}
+
+	if _, exists := wsOpts["path"]; !exists {
+		if path, ok := legacyPath.(string); ok {
+			wsOpts["path"] = path
+		}
+	}
+
+	if _, exists := wsOpts["headers"]; !exists {
+		if headers := normalizeLegacyWebsocketHeaders(legacyHeaders); len(headers) > 0 {
+			wsOpts["headers"] = headers
+		}
+	}
+}
+
+func normalizeLegacyWebsocketHeaders(value any) map[string]any {
+	headers, ok := value.(map[string]any)
+	if ok {
+		return headers
+	}
+
+	stringHeaders, ok := value.(map[string]string)
+	if !ok {
+		return nil
+	}
+
+	normalized := make(map[string]any, len(stringHeaders))
+	for key, value := range stringHeaders {
+		normalized[key] = value
+	}
+	return normalized
 }
 
 type proxyOption struct {
